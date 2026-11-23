@@ -1,6 +1,8 @@
 package com.manhwareader
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,13 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private const val HOW_TO_CONNECT =
-    "Both phones must be on the same Wi-Fi, or one phone's hotspot must be on with the other phone connected to it. " +
+    "Use the same Wi-Fi, or one phone's hotspot, or use Direct connection below, which needs no Wi-Fi network at all. " +
         "No internet or mobile data is used."
 
 private fun seriesBytes(s: Series): Long = s.chapters.sumOf { it.sizeBytes }
@@ -257,6 +261,8 @@ fun SendScreen(vm: AppViewModel, share: ShareViewModel) {
                             ) { Text("Send to ${p.name}") }
                         }
                         Spacer(Modifier.height(24.dp))
+                        DirectSendSection(share, chosen)
+                        Spacer(Modifier.height(24.dp))
                         Text(
                             "Phone doesn't show up? Type the address shown on its Receive screen:",
                             style = MaterialTheme.typography.bodySmall,
@@ -374,6 +380,8 @@ fun ReceiveScreen(vm: AppViewModel, share: ShareViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(Modifier.height(28.dp))
+                    DirectHostSection(share)
                 }
                 is RecvStatus.Receiving -> {
                     Text("Receiving from ${status.sender}…", style = MaterialTheme.typography.titleMedium)
@@ -441,5 +449,98 @@ fun ReceiveScreen(vm: AppViewModel, share: ShareViewModel) {
             confirmButton = { Button(onClick = { share.answer(true) }) { Text("Accept") } },
             dismissButton = { TextButton(onClick = { share.answer(false) }) { Text("Decline") } },
         )
+    }
+}
+
+
+/** Receiving phone: start a private network so the other phone can join, no shared Wi-Fi needed. */
+@Composable
+private fun DirectHostSection(share: ShareViewModel) {
+    val context = LocalContext.current
+    var fast by remember { mutableStateOf(true) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) share.startDirectHost(fast) else share.directPermissionDenied()
+    }
+
+    Surface(
+        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("No shared Wi-Fi? Connect directly", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            if (share.directHosting) {
+                Text(
+                    "Direct connection is on" +
+                        (share.directName?.let { " as \"$it\"" } ?: "") + ".\n" +
+                        "On the other phone: Send, then Find phone directly, then pick this phone. " +
+                        "When an invitation appears here, tap Accept.",
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { share.stopDirect() }) { Text("Turn off direct connection") }
+            } else {
+                Text(
+                    "This phone makes its own private network and the other phone joins it. " +
+                        "No router, hotspot or internet needed.",
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = fast, onCheckedChange = { fast = it })
+                    Spacer(Modifier.width(10.dp))
+                    Text("Fast 5 GHz (turn off if the other phone can't connect)", style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    if (WifiDirect.hasPermission(context)) share.startDirectHost(fast)
+                    else ask.launch(WifiDirect.permissions())
+                }) { Text("Start direct connection") }
+            }
+            share.directNote?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** Sending phone: find the hosting phone and join it. */
+@Composable
+private fun DirectSendSection(share: ShareViewModel, chosen: List<Series>) {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) share.startDirectSearch() else share.directPermissionDenied()
+    }
+
+    Text("No shared Wi-Fi? Connect directly", style = MaterialTheme.typography.titleSmall)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "On the other phone: Receive, then Start direct connection. Then tap here:",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+        onClick = {
+            if (WifiDirect.hasPermission(context)) share.startDirectSearch()
+            else ask.launch(WifiDirect.permissions())
+        },
+        enabled = !share.directConnecting,
+    ) { Text(if (share.directSearching) "Search again" else "Find phone directly") }
+    share.directNote?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(it, style = MaterialTheme.typography.bodyMedium)
+    }
+    share.directDevices.forEach { d ->
+        Button(
+            onClick = { share.connectDirect(d, chosen) },
+            enabled = !share.directConnecting,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        ) { Text("Connect to ${d.name}") }
     }
 }

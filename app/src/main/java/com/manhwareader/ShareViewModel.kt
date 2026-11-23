@@ -35,6 +35,117 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
 
     private val main = Handler(Looper.getMainLooper())
 
+    // ---- direct connection (no shared Wi-Fi) ----
+    private var direct: WifiDirect? = null
+    /** A line of status for the direct connection box, or null. */
+    var directNote by mutableStateOf<String?>(null)
+        private set
+    /** Receiving phone: the direct network is up and others can join. */
+    var directHosting by mutableStateOf(false)
+        private set
+    /** Receiving phone: the name the other phone will see in its list. */
+    var directName by mutableStateOf<String?>(null)
+        private set
+    var directSearching by mutableStateOf(false)
+        private set
+    var directConnecting by mutableStateOf(false)
+        private set
+    val directDevices = mutableStateListOf<DirectDevice>()
+
+    private fun wd(): WifiDirect {
+        val d = direct ?: WifiDirect(getApplication<Application>())
+        direct = d
+        return d
+    }
+
+    fun directPermissionDenied() {
+        directNote = "Direct connection needs that permission to find nearby phones. Allow it and try again."
+    }
+
+    /** Receiving phone: make a private network that the sending phone can join. */
+    fun startDirectHost(fast: Boolean) {
+        val d = wd()
+        if (!d.wifiIsOn()) {
+            directNote = "Turn Wi-Fi on first. You don't need to connect it to any network."
+            return
+        }
+        directNote = "Starting…"
+        d.host(
+            fast = fast,
+            onName = { directName = it },
+            onReady = {
+                directHosting = true
+                directNote = null
+            },
+            onError = {
+                directHosting = false
+                directNote = it
+            },
+        )
+    }
+
+    /** Sending phone: look for phones that are hosting. */
+    fun startDirectSearch() {
+        val d = wd()
+        if (!d.wifiIsOn()) {
+            directNote = "Turn Wi-Fi on first. You don't need to connect it to any network."
+            return
+        }
+        directDevices.clear()
+        directSearching = true
+        directNote = "Searching for nearby phones…"
+        d.search(
+            onDevices = { list ->
+                directDevices.clear()
+                directDevices.addAll(list)
+                if (list.isNotEmpty()) directNote = "Tap the other phone:"
+            },
+            onError = {
+                directSearching = false
+                directNote = it
+            },
+        )
+    }
+
+    fun connectDirect(device: DirectDevice, chosen: List<Series>) {
+        if (directConnecting) return
+        directConnecting = true
+        directNote = "Connecting to ${device.name}… On that phone, tap Accept on the connection invitation."
+        val timeout = Runnable {
+            if (directConnecting) {
+                directConnecting = false
+                directNote = "No answer. On the other phone, open Receive, start direct connection, and accept the invitation."
+            }
+        }
+        main.postDelayed(timeout, 60_000)
+        wd().connect(
+            device = device,
+            onConnected = { address ->
+                main.removeCallbacks(timeout)
+                directConnecting = false
+                directNote = "Connected. Sending…"
+                // Give the new network a moment to settle.
+                main.postDelayed({ sendTo(Peer(device.name, address, Share.PORT), chosen) }, 1200)
+            },
+            onError = {
+                main.removeCallbacks(timeout)
+                directConnecting = false
+                directNote = it
+            },
+        )
+    }
+
+    fun stopDirect() {
+        direct?.stop()
+        direct = null
+        directHosting = false
+        directSearching = false
+        directConnecting = false
+        directName = null
+        directNote = null
+        directDevices.clear()
+    }
+
     // ---- receiving ----
     private var serverJob: Job? = null
     private var server: ServerSocket? = null
@@ -134,6 +245,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopReceiving() {
+        stopDirect()
         decision?.complete(false)
         advertiser?.stop()
         advertiser = null
@@ -230,7 +342,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             if (!userCancelled) {
                 send = SendStatus.Failed(
-                    "Couldn't send. Make sure both phones are on the same Wi-Fi and the other phone is on its Receive screen."
+                    "Couldn't send. Make sure both phones are on the same Wi-Fi (or connected directly) and the other phone is on its Receive screen."
                 )
             }
         }
@@ -245,6 +357,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopSending() {
+        stopDirect()
         userCancelled = true
         stopFinder()
         runCatching { holder.socket?.close() }

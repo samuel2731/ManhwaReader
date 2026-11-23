@@ -13,7 +13,7 @@ No ads, no accounts. Your library stays on your phone.
 - **Remembers your place**: Continue reading picks up where you stopped.
 - **Covers**: uses a `cover.png` / `cover.jpg` in the manhwa's folder, or the first page of chapter 1, or a picture you choose with **Change cover**.
 - **Covers found online**: a manhwa with no cover gets one from AniList or MangaDex by its name, automatically (switch off in the menu) or with **Find online**.
-- **Send and Receive**: share manhwa with a friend's phone over Wi-Fi or hotspot. No internet needed.
+- **Send and Receive**: share manhwa with a friend's phone over the same Wi-Fi, a hotspot, or a **direct connection** (no Wi-Fi network at all, optional fast 5 GHz). No internet needed.
 - **Light and Dark theme**: switch in the menu (⋮) on the home screen.
 - **About** page in the same menu.
 
@@ -53,6 +53,8 @@ Both phones need NUX READER, and must be on the same Wi-Fi, or one phone's hotsp
 1. **Receiving phone**: tap **Receive** and leave the screen open.
 2. **Sending phone**: tap **Send**, tick one or more manhwa, tap **Next**, then tap the other phone's name.
 3. **Receiving phone**: a box shows who is sending and how much. Tap **Accept** to collect it.
+
+**No shared Wi-Fi?** On the receiving phone tap **Start direct connection**. On the sending phone tap **Find phone directly**, pick the other phone, and tap **Accept** on the invitation that appears on the receiving phone. The phones connect to each other with Wi-Fi Direct, so no router or hotspot is needed. The 5 GHz switch on the receiving phone makes it faster; turn it off if the other phone can't connect. Android asks for a nearby-devices permission the first time.
 
 If the other phone doesn't show up, type the address shown on the receiving phone's screen.
 
