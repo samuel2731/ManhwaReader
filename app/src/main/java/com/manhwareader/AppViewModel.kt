@@ -285,8 +285,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Opens every selected chapter as one continuous reader, in library order.
      * [fromStart] false jumps to the saved reading position when it is part of the selection.
      */
-    fun startReading(fromStart: Boolean) {
-        val ordered = chapters.filter { it.uri in selected }
+    fun startReading(fromStart: Boolean, only: List<Chapter>? = null) {
+        val ordered = only ?: chapters.filter { it.uri in selected }
         if (ordered.isEmpty() || preparing != null) return
 
         viewModelScope.launch {
@@ -371,18 +371,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Reads this chapter and everything after it in the same manhwa, starting right away. */
+    /**
+     * Reads this chapter and everything after it in the same manhwa, starting right away.
+     * Only this manhwa's ticks change. What you picked in other manhwa stays picked for later.
+     */
     fun readFrom(series: Series, index: Int) {
         val list = series.chapters.drop(index)
         if (list.isEmpty()) return
-        updateSelected(list.map { it.uri }.toSet())
-        startReading(true)
+        val here = series.chapters.map { it.uri }.toSet()
+        updateSelected((selected - here) + list.map { it.uri })
+        startReading(true, only = list)
     }
 
-    /** Reads just this one chapter. */
+    /** Reads just this one chapter. Other manhwa keep their ticks. */
     fun readOnly(ch: Chapter) {
-        updateSelected(setOf(ch.uri))
-        startReading(true)
+        val here = series.firstOrNull { it.name == ch.series }?.chapters?.map { it.uri }?.toSet() ?: emptySet()
+        updateSelected((selected - here) + ch.uri)
+        startReading(true, only = listOf(ch))
     }
 
     /** Send or Receive screen that is open, or null for the normal screens. */

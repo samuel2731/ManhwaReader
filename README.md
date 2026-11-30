@@ -10,6 +10,7 @@ No ads, no accounts. Your library stays on your phone.
 - **Continuous reading**: read many chapters as one long scroll. No going back out to find the next chapter.
 - **Read from here**: tap a chapter, then choose to read from it to the end (for example from chapter 13 onward), read only that chapter, tick it for later, or select all.
 - **Pick several manhwa**: tick chapters in one manhwa, go back, tick chapters in another, then read them all together.
+- **Pinch to zoom** while reading (zoom out to see more of a page, zoom in to enlarge it). Tap the screen and press **Fit** to reset.
 - **Remembers your place**: Continue reading picks up where you stopped.
 - **Covers**: uses a `cover.png` / `cover.jpg` in the manhwa's folder, or the first page of chapter 1, or a picture you choose with **Change cover**.
 - **Covers found online**: a manhwa with no cover gets one from AniList or MangaDex by its name, automatically (switch off in the menu) or with **Find online**.
@@ -86,7 +87,7 @@ To run a new build yourself: **Actions**, **Build APK**, **Run workflow**. Every
 
 ## Known limits
 
-- No pinch-to-zoom yet.
+- Pinch zoom enlarges the page from the same picture, so very high zoom looks soft.
 - Password-protected or damaged PDFs are skipped, with a message.
 - Very tall single-page PDFs are shown at reduced sharpness to avoid running out of memory.
 - Manhwa received from a friend are stored in the app's own storage, which some file managers cannot open.

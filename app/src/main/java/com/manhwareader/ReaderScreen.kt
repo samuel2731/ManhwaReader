@@ -6,6 +6,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,12 +44,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -52,6 +62,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Every selected chapter as one long vertical scroll. Tap the screen to show/hide the top bar.
@@ -68,6 +79,9 @@ fun ReaderScreen(
     var showBar by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Pinch zoom: 1 = fit the width. Below 1 shows more of the page, above 1 enlarges it.
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
 
     // Save exactly where you stopped, then leave.
     val closeReader: () -> Unit = {
@@ -130,13 +144,55 @@ fun ReaderScreen(
             }
         }
 
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            items(count = session.total, key = { it }) { g ->
-                PageItem(session, g, engine, widthPx)
-            }
-            item(key = "end") {
-                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                    Text("End of your selection", color = Color(0xFF777777))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val down = event.changes.count { it.pressed }
+                            if (down >= 2) {
+                                // Two fingers: zoom and move. The list doesn't scroll meanwhile.
+                                zoom = (zoom * event.calculateZoom()).coerceIn(0.5f, 4f)
+                                val limit = if (zoom > 1f) (size.width * zoom - size.width) / 2f else 0f
+                                panX = (panX + event.calculatePan().x).coerceIn(-limit, limit)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (down == 1 && zoom > 1f) {
+                                // One finger while zoomed in: sideways moves the page, up and down still scrolls.
+                                val limit = (size.width * zoom - size.width) / 2f
+                                panX = (panX + event.calculatePan().x).coerceIn(-limit, limit)
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+        ) {
+            Box(
+                Modifier.layout { measurable, c ->
+                    // The list is laid out taller or shorter than the screen, then scaled to fit,
+                    // so zooming out shows more pages and zooming in enlarges them.
+                    val h = (c.maxHeight / zoom).roundToInt().coerceAtLeast(1)
+                    val placeable = measurable.measure(Constraints.fixed(c.maxWidth, h))
+                    layout(c.maxWidth, c.maxHeight) {
+                        placeable.placeWithLayer(0, (c.maxHeight - h) / 2) {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = panX
+                        }
+                    }
+                }
+            ) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(count = session.total, key = { it }) { g ->
+                        PageItem(session, g, engine, widthPx)
+                    }
+                    item(key = "end") {
+                        Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                            Text("End of your selection", color = Color(0xFF777777))
+                        }
+                    }
                 }
             }
         }
@@ -162,6 +218,12 @@ fun ReaderScreen(
                             color = Color(0xFFAAAAAA),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    if (zoom != 1f) {
+                        TextButton(onClick = {
+                            zoom = 1f
+                            panX = 0f
+                        }) { Text("Fit") }
                     }
                     TextButton(onClick = { showChapters = true }) { Text("Chapters") }
                     TextButton(onClick = closeReader) { Text("Close") }
