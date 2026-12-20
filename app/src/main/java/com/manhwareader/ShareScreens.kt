@@ -1,5 +1,6 @@
 package com.manhwareader
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -48,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,12 +75,33 @@ fun SendScreen(vm: AppViewModel, share: ShareViewModel) {
     var manual by remember { mutableStateOf("") }
     val status = share.send
 
-    val chosen = vm.series.filter { it.name in picked }
+    // Manhwa where only some chapters are ticked. A manhwa that isn't listed here is sent whole.
+    var partial by remember { mutableStateOf(mapOf<String, Set<Uri>>()) }
+    var pickFor by remember { mutableStateOf<Series?>(null) }
+
+    fun effective(s: Series): Series =
+        partial[s.name]?.let { ids -> s.copy(chapters = s.chapters.filter { it.uri in ids }) } ?: s
+
+    val chosen = vm.series.filter { it.name in picked }.map { effective(it) }.filter { it.chapters.isNotEmpty() }
     val totalBytes = chosen.sumOf { seriesBytes(it) }
     val busy = status is SendStatus.Connecting ||
         status is SendStatus.WaitingAccept ||
         status is SendStatus.Sending
     val allPicked = vm.series.isNotEmpty() && picked.size == vm.series.size
+
+    pickFor?.let { target ->
+        ChapterPickDialog(
+            series = target,
+            initial = partial[target.name] ?: target.chapters.map { it.uri }.toSet(),
+            onDone = { ids ->
+                partial = if (ids.size == target.chapters.size) partial - target.name
+                else partial + (target.name to ids)
+                picked = if (ids.isEmpty()) picked - target.name else picked + target.name
+                pickFor = null
+            },
+            onCancel = { pickFor = null },
+        )
+    }
 
     fun leave() {
         share.stopSending()
@@ -130,9 +156,11 @@ fun SendScreen(vm: AppViewModel, share: ShareViewModel) {
                 LazyColumn(Modifier.weight(1f)) {
                     items(vm.series, key = { it.name }) { s ->
                         val on = s.name in picked
+                        val part = effective(s)
                         val info = listOfNotNull(
-                            "${s.chapters.size} chapters",
-                            formatSize(seriesBytes(s)).ifEmpty { null },
+                            if (part.chapters.size == s.chapters.size) "${s.chapters.size} chapters"
+                            else "${part.chapters.size} of ${s.chapters.size} chapters",
+                            formatSize(seriesBytes(part)).ifEmpty { null },
                         ).joinToString(" · ")
                         Row(
                             Modifier
@@ -159,6 +187,7 @@ fun SendScreen(vm: AppViewModel, share: ShareViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            TextButton(onClick = { pickFor = s }) { Text("Chapters") }
                         }
                     }
                 }
@@ -566,4 +595,90 @@ private fun DirectSendSection(share: ShareViewModel, chosen: List<Series>) {
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         ) { Text("Connect to ${d.name}") }
     }
+}
+
+
+/** Choose which chapters of one manhwa to send. */
+@Composable
+private fun ChapterPickDialog(
+    series: Series,
+    initial: Set<Uri>,
+    onDone: (Set<Uri>) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var ticked by remember { mutableStateOf(initial) }
+    var from by remember { mutableStateOf("") }
+    var to by remember { mutableStateOf("") }
+    val total = series.chapters.size
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(series.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                Text(
+                    "${ticked.size} of $total chapters ticked",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row {
+                    TextButton(onClick = { ticked = series.chapters.map { it.uri }.toSet() }) { Text("All") }
+                    TextButton(onClick = { ticked = emptySet() }) { Text("None") }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = from,
+                        onValueChange = { from = it.filter { c -> c.isDigit() }.take(5) },
+                        label = { Text("From no.") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedTextField(
+                        value = to,
+                        onValueChange = { to = it.filter { c -> c.isDigit() }.take(5) },
+                        label = { Text("To no.") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                TextButton(
+                    enabled = from.isNotEmpty() || to.isNotEmpty(),
+                    onClick = {
+                        // The numbers are positions in the list below (1 is the first chapter).
+                        val a = (from.toIntOrNull() ?: 1).coerceIn(1, total)
+                        val b = (to.toIntOrNull() ?: total).coerceIn(1, total)
+                        val lo = minOf(a, b)
+                        val hi = maxOf(a, b)
+                        ticked = series.chapters.subList(lo - 1, hi).map { it.uri }.toSet()
+                    },
+                ) { Text("Tick this range only") }
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    itemsIndexed(series.chapters, key = { _, ch -> ch.uri.toString() }) { i, ch ->
+                        val on = ch.uri in ticked
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { ticked = if (on) ticked - ch.uri else ticked + ch.uri },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = on,
+                                onCheckedChange = { ticked = if (it) ticked + ch.uri else ticked - ch.uri },
+                            )
+                            Text(
+                                "${i + 1}. ${ch.title}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onDone(ticked) }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }

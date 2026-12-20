@@ -12,8 +12,8 @@ android {
         applicationId = "com.manhwareader"
         minSdk = 21
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.4"
+        versionCode = 17
+        versionName = "2.5"
     }
 
     // One fixed key for every build, so a new APK installs over the old one without uninstalling.
