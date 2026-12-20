@@ -2,7 +2,10 @@ package com.manhwareader
 
 import android.app.Application
 import android.os.Handler
+import android.content.Context
+import android.os.Build
 import android.os.Looper
+import android.os.storage.StorageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -249,26 +253,49 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            recv = RecvStatus.Failed("The transfer stopped: ${e.message ?: "connection lost"}")
+            val msg = e.message ?: "connection lost"
+            recv = RecvStatus.Failed(
+                if (msg.contains("space", ignoreCase = true)) "This phone ran out of space. Free some space and try again."
+                else "The transfer stopped: $msg"
+            )
         } finally {
             runCatching { socket.close() }
             incoming = null
         }
     }
 
+    /** Shown in the Accept box when the phone reports less free space than the transfer needs. */
+    var spaceWarning by mutableStateOf<String?>(null)
+        private set
+
+    /** Free space as the phone reports it, counting space Android can clear by itself. */
+    private fun freeSpace(dir: File): Long {
+        var best = runCatching { dir.usableSpace }.getOrDefault(0L)
+        if (Build.VERSION.SDK_INT >= 26) {
+            runCatching {
+                val sm = getApplication<Application>().getSystemService(Context.STORAGE_SERVICE) as StorageManager
+                best = maxOf(best, sm.getAllocatableBytes(sm.getUuidForPath(dir)))
+            }
+        }
+        return best
+    }
+
     private suspend fun askUser(offer: Offer): Boolean {
         val dir = Share.receivedDir(getApplication<Application>())
         dir.mkdirs()
-        if (dir.usableSpace < offer.totalBytes + 50L * 1024 * 1024) {
-            recv = RecvStatus.Failed("Not enough free space on this phone for that transfer.")
-            return false
-        }
+        // Only a warning: some phones report free space wrongly, so you decide. A real shortage stops the transfer.
+        val free = freeSpace(dir)
+        spaceWarning = if (free < offer.totalBytes + 20L * 1024 * 1024) {
+            "This phone says ${formatSize(free).ifEmpty { "0 KB" }} is free and the transfer is " +
+                "${formatSize(offer.totalBytes).ifEmpty { "small" }}. It may not fit."
+        } else null
         val d = CompletableDeferred<Boolean>()
         decision = d
         incoming = offer
         val accepted = withTimeoutOrNull(110_000L) { d.await() } ?: false
         incoming = null
         decision = null
+        spaceWarning = null
         return accepted
     }
 

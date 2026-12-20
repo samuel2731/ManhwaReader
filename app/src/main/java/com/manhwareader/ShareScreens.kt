@@ -444,6 +444,10 @@ fun ReceiveScreen(vm: AppViewModel, share: ShareViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    share.spaceWarning?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             confirmButton = { Button(onClick = { share.answer(true) }) { Text("Accept") } },
