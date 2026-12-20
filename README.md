@@ -55,7 +55,7 @@ Both phones need NUX READER, and must be on the same Wi-Fi, or one phone's hotsp
 2. **Sending phone**: tap **Send**, tick one or more manhwa, tap **Next**, then tap the other phone's name.
 3. **Receiving phone**: a box shows who is sending and how much. Tap **Accept** to collect it.
 
-**No shared Wi-Fi?** On the receiving phone tap **Start direct connection**. On the sending phone tap **Find phone directly**, pick the other phone, and tap **Accept** on the invitation that appears on the receiving phone. The phones connect to each other with Wi-Fi Direct, so no router or hotspot is needed. The 5 GHz switch on the receiving phone makes it faster; turn it off if the other phone can't connect. Android asks for a nearby-devices permission the first time.
+**No shared Wi-Fi?** On the receiving phone tap **Start direct connection**. On the sending phone tap **Connect and send** (Android 10 and newer). It joins by the app's own network name, so no invitation needs accepting; the receiving phone only taps **Accept** in the app. On older phones, or if that fails, tap **Find phone directly**, pick the other phone and accept the system invitation. The phones connect to each other with Wi-Fi Direct, so no router or hotspot is needed. The 5 GHz switch on the receiving phone makes it faster; turn it off if the other phone can't connect. Android asks for a nearby-devices permission the first time.
 
 If the other phone doesn't show up, type the address shown on the receiving phone's screen.
 

@@ -35,6 +35,13 @@ class WifiDirect(context: Context) {
     private val main = Handler(Looper.getMainLooper())
 
     companion object {
+        /** Shared by every copy of the app, so a phone can join without anyone tapping an invitation. */
+        private const val GROUP_NAME = "DIRECT-NX-NuxReader"
+        private const val GROUP_PASS = "nuxreader-share"
+
+        /** Joining by name needs Android 10 or newer. */
+        fun canJoinAutomatically(): Boolean = Build.VERSION.SDK_INT >= 29
+
         /** The permission Android asks for before a phone may look for or join nearby Wi-Fi. */
         fun permissions(): Array<String> =
             if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -109,13 +116,22 @@ class WifiDirect(context: Context) {
         m: WifiP2pManager, ch: WifiP2pManager.Channel, fast: Boolean,
         plain: WifiP2pManager.ActionListener, onReady: () -> Unit, onError: (String) -> Unit,
     ) {
-        if (fast && Build.VERSION.SDK_INT >= 29) {
-            val cfg = runCatching {
-                WifiP2pConfig.Builder().setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ).build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            // A group with a known name and password lets the sending phone join with no invitation to accept.
+            val band = if (fast) WifiP2pConfig.GROUP_OWNER_BAND_5GHZ else WifiP2pConfig.GROUP_OWNER_BAND_AUTO
+            val named = runCatching {
+                WifiP2pConfig.Builder()
+                    .setNetworkName(GROUP_NAME)
+                    .setPassphrase(GROUP_PASS)
+                    .setGroupOperatingBand(band)
+                    .enablePersistentMode(false)
+                    .build()
             }.getOrNull()
-            if (cfg != null) {
-                // If this phone can't do 5 GHz, fall back to whatever it can do.
-                m.createGroup(ch, cfg, listener(onReady) { m.createGroup(ch, plain) })
+            if (named != null) {
+                m.createGroup(ch, named, listener(onReady) {
+                    // Some phones refuse a fixed name or the 5 GHz band: fall back to the phone's own choice.
+                    m.createGroup(ch, plain)
+                })
                 return
             }
         }
@@ -169,6 +185,42 @@ class WifiDirect(context: Context) {
                             finished = true
                             onError("Both phones tried to be the host. Turn direct connection off on the other phone, then on again, and retry.")
                         } else if (addr != null) {
+                            finished = true
+                            onConnected(addr)
+                        }
+                    }
+                }
+            }
+        }
+        runCatching { m.stopPeerDiscovery(ch, null) }
+        m.connect(ch, cfg, listener({}) { onError(why(it)) })
+    }
+
+    /**
+     * Joins a phone that started direct connection, by its network name and password.
+     * No list and no invitation. Needs Android 10 or newer.
+     */
+    fun joinAutomatically(onConnected: (InetAddress) -> Unit, onError: (String) -> Unit) {
+        val m = manager
+        val ch = channelOrNull()
+        if (m == null || ch == null || Build.VERSION.SDK_INT < 29) {
+            onError(why(WifiP2pManager.P2P_UNSUPPORTED))
+            return
+        }
+        val cfg = runCatching {
+            WifiP2pConfig.Builder().setNetworkName(GROUP_NAME).setPassphrase(GROUP_PASS).build()
+        }.getOrNull()
+        if (cfg == null) {
+            onError("This phone can't join automatically. Use Find phone directly.")
+            return
+        }
+        var finished = false
+        watch(listOf(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)) {
+            runCatching {
+                m.requestConnectionInfo(ch) { info ->
+                    if (!finished && info != null && info.groupFormed) {
+                        val addr = info.groupOwnerAddress
+                        if (!info.isGroupOwner && addr != null) {
                             finished = true
                             onConnected(addr)
                         }

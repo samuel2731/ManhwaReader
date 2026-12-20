@@ -475,7 +475,7 @@ private fun DirectHostSection(share: ShareViewModel) {
                     "Direct connection is on" +
                         (share.directName?.let { " as \"$it\"" } ?: "") + ".\n" +
                         "On the other phone: Send, then Find phone directly, then pick this phone. " +
-                        "When an invitation appears here, tap Accept.",
+                        "Then tap Accept in the box that appears here.",
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -516,6 +516,9 @@ private fun DirectSendSection(share: ShareViewModel, chosen: List<Series>) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.all { it }) share.startDirectSearch() else share.directPermissionDenied()
     }
+    val askJoin = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) share.joinDirect(chosen) else share.directPermissionDenied()
+    }
 
     Text("No shared Wi-Fi? Connect directly", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(4.dp))
@@ -525,6 +528,22 @@ private fun DirectSendSection(share: ShareViewModel, chosen: List<Series>) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(8.dp))
+    if (WifiDirect.canJoinAutomatically()) {
+        Button(
+            onClick = {
+                if (WifiDirect.hasPermission(context)) share.joinDirect(chosen)
+                else askJoin.launch(WifiDirect.permissions())
+            },
+            enabled = !share.directConnecting,
+        ) { Text("Connect and send") }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Doesn't work? Pick the phone from a list instead:",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+    }
     OutlinedButton(
         onClick = {
             if (WifiDirect.hasPermission(context)) share.startDirectSearch()

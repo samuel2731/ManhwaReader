@@ -135,6 +135,39 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** Sending phone: join the hosting phone by name, no list and no invitation to accept. */
+    fun joinDirect(chosen: List<Series>) {
+        if (directConnecting) return
+        val d = wd()
+        if (!d.wifiIsOn()) {
+            directNote = "Turn Wi-Fi on first. You don't need to connect it to any network."
+            return
+        }
+        directConnecting = true
+        directNote = "Connecting… The other phone must have Start direct connection turned on."
+        val timeout = Runnable {
+            if (directConnecting) {
+                directConnecting = false
+                directNote = "Couldn't reach it. On the other phone, open Receive and tap Start direct connection, then try again. " +
+                    "If it still fails, use Find phone directly."
+            }
+        }
+        main.postDelayed(timeout, 45_000)
+        d.joinAutomatically(
+            onConnected = { address ->
+                main.removeCallbacks(timeout)
+                directConnecting = false
+                directNote = "Connected. Sending…"
+                main.postDelayed({ sendTo(Peer("the other phone", address, Share.PORT), chosen) }, 1200)
+            },
+            onError = {
+                main.removeCallbacks(timeout)
+                directConnecting = false
+                directNote = it
+            },
+        )
+    }
+
     fun stopDirect() {
         direct?.stop()
         direct = null
